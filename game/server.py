@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -40,13 +41,44 @@ SPEC = ROOT / "comfy-build.yaml"
 PY = sys.executable
 UI = ROOT / "game" / "ui"
 LOCK = threading.Lock()
+CLIP_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+MAX_UPLOAD = int(os.environ.get("VG_MAX_UPLOAD_MB", 512)) * 1024 * 1024
 
 app = FastAPI(title="POV Switch")
 app.mount("/files", StaticFiles(directory=str(WORK)), name="files")
 
 
+class UploadCap:
+    """Stops reading an upload once it passes MAX_UPLOAD, before the form parser spools the rest to disk."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] != "/api/clips":
+            return await self.app(scope, receive, send)
+        seen = 0
+
+        async def capped():
+            nonlocal seen
+            msg = await receive()
+            if msg["type"] == "http.request":
+                seen += len(msg.get("body", b""))
+                if seen > MAX_UPLOAD:
+                    raise HTTPException(413, f"clip is larger than {MAX_UPLOAD // (1024 * 1024)} MB")
+            return msg
+
+        await self.app(scope, capped, send)
+
+
+app.add_middleware(UploadCap)
+
+
 def _clip_dir(cid: str) -> Path:
     d = WORK / cid
+    # the id comes from the client: it must be one plain folder name that still resolves to a child of WORK
+    if not CLIP_ID.fullmatch(cid) or d.resolve().parent != WORK.resolve():
+        raise HTTPException(404, "unknown clip")
     if not d.is_dir() or not (d / "analysis.json").exists():
         raise HTTPException(404, "unknown clip")
     return d
@@ -101,7 +133,8 @@ def index():
 
 
 @app.post("/api/clips")
-async def upload_clip(file: UploadFile = File(...)):
+# a plain def: FastAPI runs it in the threadpool, so the copy and analyze.py do not block the event loop
+def upload_clip(file: UploadFile = File(...)):
     cid = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     d = WORK / cid
     d.mkdir(parents=True)
@@ -258,7 +291,9 @@ class WalkReq(BaseModel):
     seed: int = 0
 
 
-WALK_ACTIONS = {"forward", "back", "left", "right", "camera_l", "camera_r", "camera_up", "camera_down", "none"}
+# what MatrixGame2Walk parses: none, movement keys (forward_left), one camera turn, or both (forward_camera_r)
+_MOVE, _CAM = "forward|back|left|right", "l|r|up|down|ul|ur|dl|dr"
+WALK_ACTION = re.compile(rf"none|(?:{_MOVE})(?:_(?:{_MOVE}))*(?:_camera_(?:{_CAM}))?|camera_(?:{_CAM})")
 
 
 @app.post("/api/walk")
@@ -274,7 +309,7 @@ def walk(req: WalkReq):
     acts = []
     for a in req.actions:
         a = a.strip().lower()
-        if not all(part in WALK_ACTIONS or part in {"camera", "l", "r", "up", "down"} for part in a.split("_")):
+        if not WALK_ACTION.fullmatch(a):
             raise HTTPException(400, f"unknown action {a!r}")
         acts.append(a)
     if not acts or len(acts) > 8:

@@ -76,24 +76,25 @@ def log(msg: str) -> None:
     print(f"[{time.time() - T0:7.0f}s] {msg}", flush=True)
 
 
-def sh(cmd: str, cwd: Path | None = None) -> None:
-    log("+ " + cmd)
-    subprocess.run(cmd, shell=True, check=True, cwd=cwd)
+def sh(cmd: list, cwd: Path | None = None) -> None:
+    cmd = [str(c) for c in cmd]
+    log("+ " + " ".join(cmd))
+    subprocess.run(cmd, check=True, cwd=cwd)
 
 
 def setup_comfy() -> None:
-    sh(f"git clone -q https://github.com/comfyanonymous/ComfyUI {COMFY}")
-    sh(f"git checkout -q {PARAMS['comfy_commit']}", cwd=COMFY)
+    sh(["git", "clone", "-q", "https://github.com/comfyanonymous/ComfyUI", COMFY])
+    sh(["git", "checkout", "-q", PARAMS['comfy_commit']], cwd=COMFY)
     nodes = COMFY / "custom_nodes"
-    sh(f"git clone -q https://github.com/city96/ComfyUI-GGUF {nodes / 'ComfyUI-GGUF'}")
-    sh(f"git checkout -q {PARAMS['gguf_commit']}", cwd=nodes / "ComfyUI-GGUF")
-    sh(f"git clone -q https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite {nodes / 'ComfyUI-VideoHelperSuite'}")
-    sh(f"git checkout -q {PARAMS['vhs_commit']}", cwd=nodes / "ComfyUI-VideoHelperSuite")
+    sh(["git", "clone", "-q", "https://github.com/city96/ComfyUI-GGUF", nodes / 'ComfyUI-GGUF'])
+    sh(["git", "checkout", "-q", PARAMS['gguf_commit']], cwd=nodes / "ComfyUI-GGUF")
+    sh(["git", "clone", "-q", "https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite", nodes / 'ComfyUI-VideoHelperSuite'])
+    sh(["git", "checkout", "-q", PARAMS['vhs_commit']], cwd=nodes / "ComfyUI-VideoHelperSuite")
     if PARAMS.get("engine") == "animate2":
         # the node pack sits in a subfolder of its repo (the root has no __init__.py), so clone aside and copy it in
         loader = TMP / "Rebels_w3a8_Loader"
-        sh(f"git clone -q https://github.com/RealRebelAI/Rebels_w3a8_Loader {loader}")
-        sh(f"git checkout -q {PARAMS['loader_commit']}", cwd=loader)
+        sh(["git", "clone", "-q", "https://github.com/RealRebelAI/Rebels_w3a8_Loader", loader])
+        sh(["git", "checkout", "-q", PARAMS['loader_commit']], cwd=loader)
         shutil.copytree(loader / "ComfyUI-Rebels-W4A8", nodes / "ComfyUI-Rebels-W4A8")
     # keep the image's CUDA torch: ComfyUI's requirements would otherwise pull a new torch/torchaudio
     req = TMP / "requirements.txt"
@@ -105,7 +106,7 @@ def setup_comfy() -> None:
             if s and not s.startswith("#") and not s.split("=")[0].split(">")[0].strip() in ("torch", "torchvision", "torchaudio"):
                 lines.append(s)
     req.write_text("\n".join(lines) + "\n")
-    sh(f"{sys.executable} -m pip install -q -r {req}")
+    sh([sys.executable, "-m", "pip", "install", "-q", "-r", req])
     import torch  # noqa: E402
     log(f"torch {torch.__version__} cuda {torch.cuda.is_available()} "
         f"{torch.cuda.get_device_name(0) if torch.cuda.is_available() else ''}")

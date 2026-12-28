@@ -96,6 +96,9 @@ with `{clip, branch, actions: ["forward", ...]}`; keys W/A/S/D move, Q/E turn, R
 .venv/Scripts/python.exe -m uvicorn game.server:app --host 127.0.0.1 --port 8766
 ```
 
+The server has no login: keep it on `127.0.0.1` and do not expose the port. Uploads are capped at
+512 MB (`VG_MAX_UPLOAD_MB` changes it). Tests: `python -m pytest tests` (needs `pytest` and `httpx`).
+
 Needs the pipeline venv (section 1 of `docs/SETUP.md`), ffmpeg, `comfy cloud login`, and the
 deployment in `ready` state on release v2 (`comfy deploy status comfy-build.yaml`). The analyzer
 alone runs with no deployment:
