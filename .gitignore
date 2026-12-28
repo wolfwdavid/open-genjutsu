@@ -43,3 +43,9 @@ refs/face_uploads/
 # local junctions used by comfy build (point at the ComfyUI install)
 /custom_nodes/
 /models/
+
+# local planning notes
+.planning/
+CLAUDE.md
+.claude/
+tasks/*.md
